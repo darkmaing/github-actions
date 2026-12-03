@@ -1,0 +1,23 @@
+name: Update Lotto Data
+
+on:
+  schedule:
+    - cron: '30 12 * * 6'  # 매주 토요일 21:30 KST (12:30 UTC)
+  workflow_dispatch:        # 수동 실행 버튼
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch lotto data
+        run: python3 scripts/update_lotto.py
+
+      - name: Commit and push
+        run: |
+          git config user.email "action@github.com"
+          git config user.name "GitHub Action"
+          git add lotto-data.json
+          git diff --staged --quiet || git commit -m "Update lotto data $(date +'%Y-%m-%d')"
+          git push
