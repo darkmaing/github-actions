@@ -1,23 +1,49 @@
 name: Update Lotto Data
-
 on:
+  workflow_dispatch:
   schedule:
-    - cron: '30 12 * * 6'  # 매주 토요일 21:30 KST (12:30 UTC)
-  workflow_dispatch:        # 수동 실행 버튼
-
+    - cron: '30 12 * * 6'
+permissions:
+  contents: write
 jobs:
   update:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: Fetch lotto data
-        run: python3 scripts/update_lotto.py
-
+        shell: python3 {0}
+        run: |
+          import json, ssl, urllib.request
+          from datetime import datetime, timedelta
+          ctx = ssl.create_default_context()
+          ctx.check_hostname = False
+          ctx.verify_mode = ssl.CERT_NONE
+          base = datetime(2002, 12, 7)
+          now = datetime.utcnow() + timedelta(hours=9)
+          back = (now.weekday() + 2) % 7
+          sat = (now - timedelta(days=back)).replace(hour=0,minute=0,second=0,microsecond=0)
+          latest = (sat - base).days // 7 + 1
+          print('latest =', latest)
+          def fetch(n):
+              url = 'https://www.dhlottery.co.kr/common.do?method=getLottoNumber&drwNo=' + str(n)
+              try:
+                  req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+                  with urllib.request.urlopen(req, timeout=15, context=ctx) as r:
+                      d = json.loads(r.read().decode('utf-8'))
+                      if d.get('returnValue') == 'success':
+                          print('OK', n)
+                          return {k: d[k] for k in ['drwNo','drwNoDate','drwtNo1','drwtNo2','drwtNo3','drwtNo4','drwtNo5','drwtNo6','bnusNo']}
+              except Exception as e:
+                  print('ERR', n, e)
+              return None
+          draws = [d for i in range(20) if (d := fetch(latest - i))]
+          draws.sort(key=lambda x: x['drwNo'])
+          print('saved =', len(draws))
+          open('lotto-data.json', 'w').write(json.dumps(draws))
       - name: Commit and push
         run: |
           git config user.email "action@github.com"
           git config user.name "GitHub Action"
           git add lotto-data.json
-          git diff --staged --quiet || git commit -m "Update lotto data $(date +'%Y-%m-%d')"
+          git diff --staged --quiet || git commit -m "Update lotto data"
           git push
